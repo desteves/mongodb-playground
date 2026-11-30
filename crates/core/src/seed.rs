@@ -152,9 +152,23 @@ mod tests {
             assert!(c["documents"].as_array().unwrap().len() >= 10);
             assert!(c["searchIndex"]["definition"].is_object());
         }
-        // 3-dimensional vectors, as the index says
+        // the vectors live under `search`, with the model that made them, and match the index
+        let dims = colls[1]["searchIndex"]["definition"]["fields"][0]["numDimensions"]
+            .as_u64()
+            .unwrap() as usize;
+        assert_eq!(dims, 512);
+        assert_eq!(
+            colls[1]["searchIndex"]["definition"]["fields"][0]["path"],
+            "search.embedding"
+        );
         for d in colls[1]["documents"].as_array().unwrap() {
-            assert_eq!(d["embedding"].as_array().unwrap().len(), 3);
+            let s = &d["search"];
+            assert_eq!(s["embedding"].as_array().unwrap().len(), dims);
+            assert_eq!(s["model"], "voyage-4-nano");
+            assert_eq!(s["dimensions"], 512);
+            assert_eq!(s["output_dtype"], "float");
+            let src = s["source_field"].as_str().unwrap();
+            assert!(d[src].is_string(), "source field `{src}` missing");
         }
     }
 }

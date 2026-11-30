@@ -29,6 +29,16 @@ statement, {{maxIndexes}} indexes plus 1 Atlas Search and 1 Vector Search index 
 
 Server-side JavaScript (`$where`, `$function`), `$out` and `$merge`, admin stages, and references to other databases.
 
+## Playground-specific limitations
+
+These are limits of this playground, not of MongoDB. Atlas supports them, so to try them out [get your own free Atlas cluster](https://www.mongodb.com/cloud/atlas/register).
+
+- **No auto-embedding.** The playground never generates embeddings: put vectors in your documents and pass a
+  `queryVector` to `$vectorSearch`. Index definitions with auto-embedding (text fields embedded by Atlas) are not accepted.
+- **No bulk operations.** There is no `bulkWrite()` or ordered/unordered bulk builder; use `insertMany`, `updateMany`
+  and `deleteMany`, or several statements.
+- **No transactions.** No sessions, `startSession()` or `withTransaction()`: each statement is its own operation.
+
 ## How it is built
 
 - A Rust service (axum and the MongoDB Rust driver) with the shell parser, validation and the runner.
