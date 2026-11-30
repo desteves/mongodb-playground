@@ -1,38 +1,37 @@
-# Dependency updates, grouped so a week brings a few pull requests, not a dozen. Every merge to main deploys, so
-# the risky ones (majors, crates that must move together) are kept apart from the routine ones.
-# Try a pull request locally before merging it: scripts/try-pr.sh <number>.
+# One pull request a week with every update bundled together (cargo, npm, docker, terraform, actions), opened Monday.
+# Bundling matters here: the RustCrypto crates (sha2, hmac, digest) must move together, Vite and its Svelte plugin must
+# match, and separate PRs touching the same lockfile conflict with each other (merging one forces a rebase of the next).
+# Every merge to main deploys, so before merging run: scripts/try-pr.sh <number> (tests, build, e2e). If the one PR breaks,
+# revert the offending bump in it (or comment `@dependabot ignore this dependency`) and merge the rest.
+# Majors of Node and of TypeScript (until svelte-check supports 7) are ignored below: those are decided by hand.
 version: 2
+
+multi-ecosystem-groups:
+  weekly:
+    schedule:
+      interval: weekly
+      day: monday
+    labels: ["dependencies"]
+
 updates:
   - package-ecosystem: cargo
     directory: /
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 5
-    groups:
-      # RustCrypto crates share a trait crate (digest): they only work at matching versions, so they move together.
-      rustcrypto:
-        patterns: ["sha2", "hmac", "digest"]
-      # Patch releases only: in 0.x versions a minor bump (0.6 to 0.7) can change the API.
-      rust-patch:
-        update-types: ["patch"]
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
 
   - package-ecosystem: npm
     directory: /web
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 5
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
     ignore:
       # svelte-check (4.x) supports TypeScript 5 and 6 only: a TypeScript 7 bump breaks `npm ci`. Lift this once it does.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-    groups:
-      # Vite and its Svelte plugin must match.
-      vite:
-        patterns: ["vite", "@sveltejs/vite-plugin-svelte"]
-      web-minor-patch:
-        update-types: ["minor", "patch"]
 
   - package-ecosystem: docker
     directory: /
-    schedule: { interval: weekly }
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
     ignore:
       # Node and Rust major versions are chosen on purpose (LTS), not by a bot.
       - dependency-name: "node"
@@ -40,11 +39,10 @@ updates:
 
   - package-ecosystem: terraform
     directory: /infra
-    schedule: { interval: weekly }
-    groups:
-      terraform-minor-patch:
-        update-types: ["minor", "patch"]
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
 
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly }
+    patterns: ["*"]
+    multi-ecosystem-group: weekly

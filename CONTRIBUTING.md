@@ -36,8 +36,9 @@ Bugs and ideas: open an issue. Security problems: see [SECURITY.md](SECURITY.md)
 
 ## Dependency updates
 
-Dependabot opens grouped pull requests weekly (`.github/dependabot.yml`). Every merge to `main` deploys to production and
-the pull requests themselves have no checks, so try one on your machine first:
+Dependabot opens **one** bundled pull request every Monday (`.github/dependabot.yml`: cargo, npm, docker, Terraform and Actions
+together, so crates and lockfiles that must move together do, and PRs do not conflict). Every merge to `main` deploys to
+production and the pull request itself has no checks, so try it on your machine first:
 
 ```bash
 scripts/try-pr.sh <number>          # Rust and web checks for what the PR touches

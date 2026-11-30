@@ -205,7 +205,7 @@ Ordered roughly by value for effort. Each item says why it matters here.
   `pg_*` names. Confirm unknown aggregation stages and operators are denied by default (an allowlist, not a
   denylist), add fuzzing and a corpus test of every operator in the MongoDB docs, and run it in CI. Consider a
   separate Atlas project for shares and stats so a validator bug cannot reach them.
-- [ ] **Supply chain.** Done: Dependabot (`.github/dependabot.yml`); `npm audit` and `cargo audit` run in
+- [ ] **Supply chain.** Done: Dependabot (`.github/dependabot.yml`, one bundled weekly PR); `npm audit` and `cargo audit` run in
   `cloudbuild.yaml` (report only). Still to do: make them blocking or add `cargo deny`; pin the base images by digest;
   sign images and enforce with Binary Authorization.
 - [ ] **GitHub.** Done: `CODEOWNERS`. Still to do: branch protection on `main` (pull request and passing checks),
