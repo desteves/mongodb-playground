@@ -951,9 +951,23 @@ async fn prebuilt_example_datasets_are_seeded_and_searchable() {
     assert_eq!(report.collections.len(), 2);
     // running it again is harmless
     playground_core::seed::seed_examples(&uri).await.unwrap();
+    // the shipped example itself, so its 512-dimension queryVector must match the seeded index
+    let examples: serde_json::Value =
+        serde_json::from_str(include_str!("../src/examples.json")).unwrap();
+    let vector_script = examples
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "prebuilt-vector-search")
+        .unwrap()["script"]
+        .as_str()
+        .unwrap();
+    let script = format!(
+        "db.movies.aggregate([{{ $search: {{ text: {{ query: 'alien', path: ['title', 'plot'] }} }} }}, {{ $project: {{ _id: 0, title: 1 }} }}])\n{vector_script}"
+    );
     let req: playground_core::ScriptRequest = serde_json::from_value(json!({
         "datasource": {"sample": "sample_playground"},
-        "script": "db.movies.aggregate([{ $search: { text: { query: 'alien', path: ['title', 'plot'] } } }, { $project: { _id: 0, title: 1 } }])\ndb.items.aggregate([{ $vectorSearch: { index: 'vector_index', path: 'embedding', queryVector: [0.85, 0.15, 0.05], numCandidates: 16, limit: 3 } }, { $project: { _id: 0, name: 1 } }])"
+        "script": script
     }))
     .unwrap();
     let out = r.run_script(&req).await.unwrap();

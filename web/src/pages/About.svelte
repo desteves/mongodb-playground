@@ -44,6 +44,15 @@
       <h3>What is blocked</h3>
       <p>Server-side JavaScript (<code>$where</code>, <code>$function</code>), <code>$out</code> and <code>$merge</code>, admin stages, and references to other databases.</p>
     </div>
+    <div class="card">
+      <h3>Playground-specific limitations</h3>
+      <p>These are limits of this playground, not of MongoDB. To try them out, <a href={registerUrl()} target="_blank" rel="noopener">get your own free Atlas cluster</a>.</p>
+      <ul>
+        <li>No auto-embedding: put vectors in your documents and pass a <code>queryVector</code>.</li>
+        <li>No bulk operations (<code>bulkWrite</code>): use <code>insertMany</code>, <code>updateMany</code>, <code>deleteMany</code>.</li>
+        <li>No transactions or sessions: each statement is its own operation.</li>
+      </ul>
+    </div>
   </div>
 
   <h2>How it is built</h2>
