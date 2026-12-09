@@ -1039,6 +1039,11 @@ impl IntoResponse for ApiError {
                 StatusCode::SERVICE_UNAVAILABLE
             }
         };
+        if status == StatusCode::UNPROCESSABLE_ENTITY {
+            // Cloud Run's request log has no body, so record why a 422 happened.
+            let message: String = self.0.to_string().chars().take(300).collect();
+            tracing::warn!(code = self.0.code(), %message, "request rejected (422)");
+        }
         (status, Json(json!({ "error": error_json(&self.0) }))).into_response()
     }
 }
