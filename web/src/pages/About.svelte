@@ -32,7 +32,7 @@
       {#if site.limits}
         <ul>
           <li>{site.limits.maxCollections} collections, {site.limits.maxDocsPerCollection} documents each</li>
-          <li>{Math.round(site.limits.maxPayloadBytes / 1048576)} MB payload, {site.limits.maxTimeMs / 1000} s per statement</li>
+          <li>{Math.round(site.limits.maxDocumentBytes / 1048576)} MB per document, {Math.round(site.limits.maxPayloadBytes / 1048576)} MB payload, {site.limits.maxTimeMs / 1000} s per statement</li>
           <li>{site.limits.maxIndexesPerCollection} indexes, 1 Atlas Search and 1 Vector Search index per collection</li>
           <li>No cap on the number of results</li>
         </ul>

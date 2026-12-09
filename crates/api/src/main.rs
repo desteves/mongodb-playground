@@ -853,6 +853,7 @@ pub(crate) async fn limits_json(state: &AppState) -> Value {
         "maxCollections": l.max_collections,
         "maxDocsPerCollection": l.max_docs_per_collection,
         "maxPayloadBytes": l.max_payload_bytes,
+        "maxDocumentBytes": l.max_document_bytes,
         "maxTimeMs": l.max_time_ms,
         // There is no cap on the number of results (sample-data reads are capped, see below).
         "maxResults": null,
@@ -1003,6 +1004,14 @@ where
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
         match Json::<T>::from_request(req, state).await {
             Ok(Json(value)) => Ok(Self(value)),
+            // A body over the size cap (checked after decompression) gets the same wording as the
+            // payload check in the core, not axum's "length limit exceeded".
+            Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                let limit = Limits::default().max_payload_bytes;
+                Err(ApiError(PlaygroundError::Invalid(format!(
+                    "payload is over {limit} bytes (uncompressed), the limit is {limit}"
+                ))))
+            }
             Err(rejection) => Err(ApiError(PlaygroundError::Invalid(rejection.body_text()))),
         }
     }

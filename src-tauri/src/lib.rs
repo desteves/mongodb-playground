@@ -82,6 +82,7 @@ async fn get_limits(state: State<'_, Desktop>) -> Result<Value, Value> {
         "maxCollections": l.max_collections,
         "maxDocsPerCollection": l.max_docs_per_collection,
         "maxPayloadBytes": l.max_payload_bytes,
+        "maxDocumentBytes": l.max_document_bytes,
         "maxTimeMs": l.max_time_ms,
         "maxResults": null,
         "maxIndexesPerCollection": l.max_indexes_per_collection,

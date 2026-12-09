@@ -22,7 +22,7 @@ the same cluster, each with its own database user.
 
 ## Limits
 
-{{maxCollections}} collections and {{maxDocs}} documents each, {{maxPayloadMb}} MB payload, {{maxTimeSeconds}} s per
+{{maxCollections}} collections and {{maxDocs}} documents each, {{maxDocumentMb}} MB per document, {{maxPayloadMb}} MB payload, {{maxTimeSeconds}} s per
 statement, {{maxIndexes}} indexes plus 1 Atlas Search and 1 Vector Search index per collection, no cap on the number of results.
 
 ## What is blocked

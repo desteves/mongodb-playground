@@ -95,7 +95,7 @@
     <div class="card">
       <h3>Limits</h3>
       {#if site.limits}
-        <p>{site.limits.maxCollections} collections, {site.limits.maxDocsPerCollection} documents each, {Math.round(site.limits.maxPayloadBytes / 1048576)} MB payload, {site.limits.maxTimeMs / 1000} s per statement, {site.limits.maxIndexesPerCollection} indexes + 1 search + 1 vector index per collection, no cap on results.</p>
+        <p>{site.limits.maxCollections} collections, {site.limits.maxDocsPerCollection} documents each, {Math.round(site.limits.maxDocumentBytes / 1048576)} MB per document, {Math.round(site.limits.maxPayloadBytes / 1048576)} MB payload, {site.limits.maxTimeMs / 1000} s per statement, {site.limits.maxIndexesPerCollection} indexes + 1 search + 1 vector index per collection, no cap on results.</p>
       {:else}
         <p><a href="/api/v1/limits">GET /api/v1/limits</a></p>
       {/if}

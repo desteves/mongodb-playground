@@ -146,7 +146,7 @@ fn tools() -> Value {
         },
         {
             "name": "get_limits",
-            "description": "Return the playground limits (collections, documents, payload size, result count, query time).",
+            "description": "Return the playground limits (collections, documents, document and payload size, result count, query time).",
             "inputSchema": empty
         }
     ])
