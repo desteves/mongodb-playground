@@ -39,7 +39,7 @@ A failing statement stops the script and the response keeps the earlier output (
 
 Errors are `{code, message, hint}` with stable codes; follow the `hint`. Work endpoints are rate limited per client:
 `429` with `Retry-After` and `X-RateLimit-*` headers. Limits: {{maxCollections}} collections, {{maxDocs}} documents each,
-{{maxPayloadMb}} MB per request, {{maxTimeSeconds}} s per statement, {{maxIndexes}} indexes plus 1 Atlas Search and 1 Vector Search index per collection.
+{{maxDocumentMb}} MB per document, {{maxPayloadMb}} MB per request, {{maxTimeSeconds}} s per statement, {{maxIndexes}} indexes plus 1 Atlas Search and 1 Vector Search index per collection.
 Requests and responses may be gzip, br, zstd or deflate compressed.
 
 ## Agents

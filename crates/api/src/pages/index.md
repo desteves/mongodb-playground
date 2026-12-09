@@ -40,7 +40,7 @@ Result: `Linus` and `Grace`.
 
 ## Limits
 
-{{maxCollections}} collections and {{maxDocs}} documents each, {{maxPayloadMb}} MB per request,
+{{maxCollections}} collections and {{maxDocs}} documents each, {{maxDocumentMb}} MB per document, {{maxPayloadMb}} MB per request,
 {{maxTimeSeconds}} s per statement, {{maxIndexes}} indexes plus 1 Atlas Search and 1 Vector Search index per
 collection, no cap on the number of results. `$where`, `$function`, `$out`, `$merge` and references to other
 databases are rejected. Share links last {{shareTtlDays}} days after their last view.

@@ -20,6 +20,10 @@ pub struct Limits {
     /// Uncompressed size of the request's documents plus query. Clients may send the request
     /// compressed (`Content-Encoding`); this limit applies after decompression.
     pub max_payload_bytes: usize,
+    /// Largest single document (BSON-encoded) accepted as seed data or in an insert: MongoDB's own
+    /// 16 MiB cap, checked up front so the error is clear. Documents that grow later (`$push`,
+    /// `$group`) are still bounded by the server.
+    pub max_document_bytes: usize,
     /// Server-side `maxTimeMS` for the query itself.
     pub max_time_ms: u64,
     /// Whole-run budget (seeding, query, result transfer) enforced by the runner.
@@ -48,6 +52,7 @@ impl Default for Limits {
             max_collections: 8,
             max_docs_per_collection: 256,
             max_payload_bytes: 32 * 1024 * 1024,
+            max_document_bytes: 16 * 1024 * 1024,
             max_time_ms: 10_000,
             wall_clock_ms: 15_000,
             max_depth: 32,

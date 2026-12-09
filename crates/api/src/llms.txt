@@ -190,8 +190,8 @@ put vectors in your documents.
   bulk operations (bulkWrite and bulk builders; use insertMany/updateMany/deleteMany) and transactions or sessions
   (startSession, withTransaction; each statement is its own operation). To use them, get your own free Atlas
   cluster: https://www.mongodb.com/cloud/atlas/register?utm_campaign=devrel&utm_source=third-party-content&utm_medium=cta&utm_content=mongodb-playground&utm_term=diana.esteves
-- Limits (GET /api/v1/limits): 8 collections, 256 documents per collection (after inserts), 32 MB uncompressed
-  payload, 25 statements, 10 s query time per statement, 3 indexes + 1 search + 1 vector index per collection,
+- Limits (GET /api/v1/limits): 8 collections, 256 documents per collection (after inserts), 16 MB per document, 32 MB
+  uncompressed payload, 25 statements, 10 s query time per statement, 3 indexes + 1 search + 1 vector index per collection,
   regex patterns up to 256 characters and 20 literals per editor.
 - Compression: send `Content-Encoding: gzip` (or br, zstd) on large requests and `Accept-Encoding` to get
   compressed responses. The 32 MB limit applies after decompression.

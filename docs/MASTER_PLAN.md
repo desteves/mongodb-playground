@@ -73,6 +73,7 @@ collection, queried as `db.collection`), `db = { name: [...] }` for several coll
 | Collections per run | 8 |
 | Documents per collection | 256 |
 | Statements per run | 25 |
+| Document (BSON) | 16 MB |
 | Payload (uncompressed) | 32 MB |
 | Time per statement (`maxTimeMS`) | 10 s |
 | Indexes per collection | 3 (up to 4 key fields each) |

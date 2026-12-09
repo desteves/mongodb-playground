@@ -892,6 +892,10 @@
           "maxPayloadBytes": {
             "type": "integer"
           },
+          "maxDocumentBytes": {
+            "type": "integer",
+            "description": "Largest single document (BSON-encoded) accepted as seed data or in an insert."
+          },
           "maxTimeMs": {
             "type": "integer"
           },

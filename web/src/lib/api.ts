@@ -214,6 +214,7 @@ export interface Limits {
   maxCollections: number;
   maxDocsPerCollection: number;
   maxPayloadBytes: number;
+  maxDocumentBytes: number;
   maxTimeMs: number;
   maxIndexesPerCollection: number;
   maxSearchIndexesPerCollection: number;

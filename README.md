@@ -113,7 +113,7 @@ db = { people: {                                        // per collection: data,
 } }
 ```
 
-Limits: 8 collections, 256 documents each, 25 statements, 32 MB payload, 10 s per statement, no cap on the number of
+Limits: 8 collections, 256 documents each, 25 statements, 16 MB per document, 32 MB payload, 10 s per statement, no cap on the number of
 results (one statement's results are bounded at 64 MB). Search runs need Atlas or `atlas local`.
 
 **API:** `POST /api/v1/run` with `{"script": "...", "config": "..."}`; add `"explain": "executionStats"` or call

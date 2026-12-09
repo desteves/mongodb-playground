@@ -134,6 +134,7 @@ pub fn prepare(req: &RunRequest, limits: &Limits) -> Result<Prepared> {
         for (i, d) in docs.iter().enumerate() {
             let doc = to_document(d, &format!("{name}[{i}]"))?;
             walk(&Bson::Document(doc.clone()), 0, limits)?;
+            check_document_size(&doc, &format!("{name}[{i}]"), limits)?;
             converted.push(doc);
         }
         collections.insert(name.clone(), converted);
@@ -422,7 +423,12 @@ pub(crate) fn walk_query(q: &Query, limits: &Limits) -> Result<()> {
         Query::Count { filter } | Query::Distinct { filter, .. } | Query::Delete { filter, .. } => {
             doc(filter)?
         }
-        Query::Insert { documents } => documents.iter().try_for_each(doc)?,
+        Query::Insert { documents } => {
+            for (i, d) in documents.iter().enumerate() {
+                doc(d)?;
+                check_document_size(d, &format!("documents[{i}]"), limits)?;
+            }
+        }
         Query::Update { filter, update, .. } => {
             doc(filter)?;
             walk(update, 0, limits)?;
@@ -443,6 +449,20 @@ fn check_payload_size(req: &RunRequest, limits: &Limits) -> Result<()> {
         return Err(invalid(format!(
             "payload is {size} bytes, the limit is {}",
             limits.max_payload_bytes
+        )));
+    }
+    Ok(())
+}
+
+/// Reject a document whose BSON encoding is over `limits.max_document_bytes`.
+pub(crate) fn check_document_size(d: &Document, what: &str, limits: &Limits) -> Result<()> {
+    let size = mongodb::bson::to_vec(d)
+        .map(|v| v.len())
+        .map_err(|e| invalid(format!("{what}: cannot encode as BSON: {e}")))?;
+    if size > limits.max_document_bytes {
+        return Err(invalid(format!(
+            "{what} is {size} bytes as BSON, the limit for one document is {}",
+            limits.max_document_bytes
         )));
     }
     Ok(())
@@ -994,6 +1014,33 @@ mod tests {
 
     fn limits() -> Limits {
         Limits::default()
+    }
+
+    #[test]
+    fn oversized_document_is_rejected() {
+        let mut l = limits();
+        l.max_document_bytes = 1024;
+        let big = "x".repeat(2048);
+        let r: RunRequest = serde_json::from_value(json!({
+            "mode": "find",
+            "collections": { "people": [ {"name": big} ] },
+            "collection": "people",
+            "query": {"filter": {}},
+        }))
+        .unwrap();
+        let err = prepare(&r, &l).unwrap_err().to_string();
+        assert!(err.contains("limit for one document"), "{err}");
+
+        // an insert query is held to the same limit
+        let r = req(
+            "insert",
+            json!({"documents": [ {"name": "x".repeat(2048)} ]}),
+        );
+        assert!(matches!(prepare(&r, &l), Err(PlaygroundError::Invalid(_))));
+
+        // and a normal document still passes
+        let r = req("find", json!({"filter": {}}));
+        assert!(prepare(&r, &l).is_ok());
     }
 
     #[test]

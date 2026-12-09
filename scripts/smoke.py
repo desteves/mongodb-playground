@@ -413,6 +413,52 @@ check("mcp notification -> 202", s == 202, s)
 s, _, _ = call("GET", "/api/v1/mcp")
 check("mcp GET -> 405", s == 405, s)
 
+# --- document and payload size limits ---------------------------------------------------
+MB = 1024 * 1024
+check("limits advertise 16 MiB per document and 32 MiB payload",
+      limits.get("maxDocumentBytes") == 16 * MB and limits.get("maxPayloadBytes") == 32 * MB, limits)
+
+
+def sized(mb, n=1, coll="big"):
+    return {coll: [{"blob": "x" * (mb * MB)} for _ in range(n)]}
+
+
+def run_sized(collections, **kw):
+    return call("POST", "/api/v1/run", {"mode": "count", "collection": "big", "collections": collections,
+                                       "query": {"filter": {}}}, compress=True, **kw)
+
+
+s, _, b = run_sized(sized(17))
+check("one 17 MB document (payload under 32 MB) -> rejected as a document",
+      s == 422 and "limit for one document" in b["error"]["message"], (s, str(b)[:300]))
+s, _, b = run_sized(sized(15))
+check("one 15 MB document runs", s == 200 and b["results"] == [{"count": 1}], (s, str(b)[:300]))
+s, _, b = run_sized(sized(15, 2))
+check("two 15 MB documents (30 MB payload) run: the 32 MB payload still works",
+      s == 200 and b["results"] == [{"count": 2}], (s, str(b)[:300]))
+s, _, b = run_sized(sized(12, 3))
+check("three 12 MB documents (36 MB payload) -> rejected as payload",
+      s in (413, 422) and (s == 413 or "payload is" in b["error"]["message"]),
+      (s, str(b)[:300]))
+# an insert query and the script form are held to the same per-document limit
+s, _, b = call("POST", "/api/v1/run", {"mode": "insert", "collection": "people", "collections": {"people": PEOPLE},
+                                      "query": {"documents": [{"blob": "x" * (17 * MB)}]}}, compress=True)
+check("insert query: a 17 MB document is rejected", s == 422 and "limit for one document" in b["error"]["message"], (s, str(b)[:300]))
+s, _, b = call("POST", "/api/v1/run", {"config": "db = { c: [ {blob: '%s'} ] }" % ("x" * (17 * MB)),
+                                      "script": "db.c.countDocuments({})"}, compress=True)
+check("script config: a 17 MB document is rejected", s == 422 and "limit for one document" in b["error"]["message"], (s, str(b)[:300]))
+s, _, b = call("POST", "/api/v1/run", {"config": "db = { c: [ {blob: '%s'} ] }" % ("x" * (15 * MB)),
+                                      "script": "db.c.countDocuments({})"}, compress=True)
+check("script config: a 15 MB document runs", s == 200 and b.get("ok") is True, (s, str(b)[:300]))
+# the other advertised limits still hold
+s, _, b = call("POST", "/api/v1/run", {"mode": "count", "collection": "c0", "query": {"filter": {}},
+                                      "collections": {f"c{i}": [{"i": 1}] for i in range(9)}})
+check("9 collections is over the limit", s == 422 and b["error"]["code"] == "invalid_request", (s, b))
+s, _, b = call("POST", "/api/v1/run", {"config": "db = { c: [ {i: 1} ] }", "script": "\n".join(["db.c.countDocuments({})"] * 26)})
+check("26 statements is over the limit", s == 422 and b["error"]["code"] == "invalid_request", (s, b))
+s, _, b = call("POST", "/api/v1/run", {"config": "db = { c: [ {i: 1} ] }", "script": "\n".join(["db.c.countDocuments({})"] * 25)})
+check("25 statements run", s == 200 and b.get("ok") is True, (s, str(b)[:300]))
+
 failed = results.count(False)
 print(f"\n{results.count(True)} passed, {failed} failed")
 sys.exit(1 if failed else 0)

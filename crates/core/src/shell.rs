@@ -16,8 +16,8 @@ use crate::{
     request::{Datasource, IndexSpec, ScriptRequest, SearchIndexSpec, Verbosity},
     shellvalue::Parser,
     validate::{
-        check_collection_name, check_sample_name, invalid, prepare_index, prepare_search_index,
-        query_uses_stage, to_bson, to_document, walk, walk_query, Query,
+        check_collection_name, check_document_size, check_sample_name, invalid, prepare_index,
+        prepare_search_index, query_uses_stage, to_bson, to_document, walk, walk_query, Query,
     },
 };
 
@@ -145,6 +145,7 @@ pub fn prepare_script(req: &ScriptRequest, limits: &Limits) -> Result<PreparedSc
         for (i, d) in setup.documents.iter().enumerate() {
             let doc = to_document(d, &format!("{name}[{i}]"))?;
             walk(&Bson::Document(doc.clone()), 0, limits)?;
+            check_document_size(&doc, &format!("{name}[{i}]"), limits)?;
             docs.push(doc);
         }
         collections.insert(name.clone(), docs);
