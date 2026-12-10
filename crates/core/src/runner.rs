@@ -5,7 +5,7 @@ use std::{
 
 use mongodb::{
     bson::{doc, Bson, Document},
-    options::{ClientOptions, Compressor, ServerApi, ServerApiVersion},
+    options::{ClientOptions, Compressor, ReadConcern, ServerApi, ServerApiVersion, WriteConcern},
     Client, Database,
 };
 use serde::Serialize;
@@ -21,6 +21,9 @@ use crate::{
 };
 
 type Result<T> = std::result::Result<T, PlaygroundError>;
+
+/// Upper bound for `Runner::ping`.
+const PING_TIMEOUT: Duration = Duration::from_secs(5);
 
 const SAMPLE_LIST_TTL: Duration = Duration::from_secs(600);
 
@@ -113,12 +116,19 @@ impl Runner {
         &self.client
     }
 
+    /// Round-trip to MongoDB, for `/readyz`.
+    ///
+    /// Bounded to `PING_TIMEOUT` regardless of the client's server-selection timeout, so a health
+    /// check answers within the uptime check's 10 s even while the cluster has no primary.
     pub async fn ping(&self) -> Result<()> {
-        self.client
-            .database("admin")
-            .run_command(doc! { "ping": 1 })
-            .await?;
-        Ok(())
+        let db = self.client.database("admin");
+        let ping = db.run_command(doc! { "ping": 1 });
+        match tokio::time::timeout(PING_TIMEOUT, ping).await {
+            Ok(res) => res.map(|_| ()).map_err(Into::into),
+            Err(_) => Err(PlaygroundError::Database(
+                "MongoDB did not answer in time".into(),
+            )),
+        }
     }
 
     /// Whether this deployment can build Atlas Search indexes (Atlas, or `atlas local`).
@@ -258,7 +268,7 @@ impl Runner {
     }
 
     async fn run_op(&self, db: &Database, p: &Prepared) -> Result<(Vec<Bson>, Option<WriteStats>)> {
-        let cmd = command(p, self.limits.max_time_ms as i64);
+        let cmd = with_majority(command(p, self.limits.max_time_ms as i64));
         if matches!(
             &p.query,
             Query::Find { .. } | Query::Aggregate { .. } | Query::ListIndexes
@@ -320,11 +330,11 @@ impl Runner {
     async fn all_documents(&self, db: &Database, collection: &str) -> Result<Vec<Bson>> {
         run_cursor(
             db,
-            doc! {
+            with_majority(doc! {
                 "find": collection,
                 "filter": {},
                 "maxTimeMS": self.limits.max_time_ms as i64,
-            },
+            }),
             self.limits.max_result_bytes,
         )
         .await
@@ -555,6 +565,47 @@ fn capped(p: &Prepared, cap: i64) -> Prepared {
     p
 }
 
+/// Add majority read or write concern to a data command.
+///
+/// The client-level `ReadConcern`/`WriteConcern` defaults do not apply to raw `run_command`
+/// calls, which is how every playground operation is sent, so they go into the command itself.
+/// Majority writes cannot be rolled back after a failover (the `HOST_ROLLBACK` seen when a
+/// primary was lost mid-write), and majority reads never return data that could be.
+/// Commands that take neither (`listIndexes`, `dropDatabase`, `getMore`, `ping`, ...) and any
+/// concern already present are left alone. Atlas Search stages are left on the default read
+/// concern: they are answered by `mongot`, not by the replica set's majority snapshot.
+pub(crate) fn with_majority(mut cmd: Document) -> Document {
+    let Some(name) = cmd.keys().next().cloned() else {
+        return cmd;
+    };
+    match name.as_str() {
+        "find" | "count" | "distinct" => add_concern(&mut cmd, "readConcern", "level"),
+        "aggregate" if !uses_search_stage(&cmd) => add_concern(&mut cmd, "readConcern", "level"),
+        "insert" | "update" | "delete" | "create" | "createIndexes" | "dropIndexes" => {
+            add_concern(&mut cmd, "writeConcern", "w");
+        }
+        _ => {}
+    }
+    cmd
+}
+
+fn add_concern(cmd: &mut Document, key: &str, field: &str) {
+    if !cmd.contains_key(key) {
+        cmd.insert(key, doc! { field: "majority" });
+    }
+}
+
+fn uses_search_stage(cmd: &Document) -> bool {
+    cmd.get_array("pipeline").is_ok_and(|stages| {
+        stages.iter().any(|s| {
+            s.as_document().is_some_and(|d| {
+                d.keys()
+                    .any(|k| matches!(k.as_str(), "$search" | "$searchMeta" | "$vectorSearch"))
+            })
+        })
+    })
+}
+
 /// Build the shared client with connection best practices, applied only where the connection
 /// string left a value unset (so operators can tune it in the URI without a rebuild).
 pub async fn make_client(uri: &str) -> Result<Client> {
@@ -568,12 +619,12 @@ pub async fn make_client(uri: &str) -> Result<Client> {
 /// the build waiting for every voting member (the default), which on a small cluster under load
 /// turned a two-document index into a 10 s `MaxTimeMSExpired`.
 fn create_indexes_command(collection: &str, specs: Vec<Bson>, max_time: i64) -> Document {
-    doc! {
+    with_majority(doc! {
         "createIndexes": collection,
         "indexes": specs,
         "commitQuorum": 1,
         "maxTimeMS": max_time,
-    }
+    })
 }
 
 /// The MongoDB command for the prepared query. Used both to run it and to explain it.
@@ -720,8 +771,15 @@ fn apply_defaults(opts: &mut ClientOptions) {
     opts.min_pool_size.get_or_insert(0);
     opts.max_idle_time.get_or_insert(Duration::from_secs(30));
     opts.connect_timeout.get_or_insert(Duration::from_secs(10));
+    // Long enough to wait out a replica-set election (typically 10-12 s) instead of failing the
+    // request; with retryable reads and writes the operation then goes through on the new
+    // primary. `/readyz` bounds its own wait (see `ping`), so health checks stay fast.
     opts.server_selection_timeout
-        .get_or_insert(Duration::from_secs(5));
+        .get_or_insert(Duration::from_secs(15));
+    // Majority concerns for typed driver calls. Raw commands ignore these; see `with_majority`.
+    opts.write_concern
+        .get_or_insert_with(WriteConcern::majority);
+    opts.read_concern.get_or_insert_with(ReadConcern::majority);
     opts.retry_reads.get_or_insert(true);
     opts.retry_writes.get_or_insert(true);
     opts.app_name
@@ -913,11 +971,14 @@ impl Runner {
     ) -> Result<()> {
         for (name, docs) in collections {
             if docs.is_empty() {
-                db.run_command(doc! { "create": name }).await?;
+                db.run_command(with_majority(doc! { "create": name }))
+                    .await?;
             } else {
                 let documents: Vec<Bson> = docs.iter().cloned().map(Bson::Document).collect();
                 let res = db
-                    .run_command(doc! { "insert": name, "documents": documents })
+                    .run_command(with_majority(
+                        doc! { "insert": name, "documents": documents },
+                    ))
                     .await?;
                 check_write_errors(&res)?;
             }
@@ -1154,8 +1215,10 @@ impl Runner {
                 )]))
             }
             Op::DropIndex(name) => {
-                db.run_command(doc! { "dropIndexes": &stmt.collection, "index": name })
-                    .await?;
+                db.run_command(with_majority(
+                    doc! { "dropIndexes": &stmt.collection, "index": name },
+                ))
+                .await?;
                 Ok(empty(vec![Bson::Document(doc! { "droppedIndex": name })]))
             }
             Op::CreateSearchIndex(spec) => {
@@ -1253,6 +1316,82 @@ fn statement_output(stmt: &Statement, result: Result<Inner>, start: Instant) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_commands_get_majority_concerns() {
+        for name in ["find", "count", "distinct", "aggregate"] {
+            let cmd = with_majority(doc! { name: "c" });
+            assert_eq!(
+                cmd.get_document("readConcern").unwrap().get_str("level"),
+                Ok("majority"),
+                "{name}"
+            );
+            assert!(!cmd.contains_key("writeConcern"), "{name}");
+        }
+        for name in [
+            "insert",
+            "update",
+            "delete",
+            "create",
+            "createIndexes",
+            "dropIndexes",
+        ] {
+            let cmd = with_majority(doc! { name: "c" });
+            assert_eq!(
+                cmd.get_document("writeConcern").unwrap().get_str("w"),
+                Ok("majority"),
+                "{name}"
+            );
+            assert!(!cmd.contains_key("readConcern"), "{name}");
+        }
+        // Index builds keep their primary-only commit quorum and also get a majority write.
+        let idx = create_indexes_command("c", vec![], 1_000);
+        assert_eq!(idx.get_i32("commitQuorum"), Ok(1));
+        assert!(idx.contains_key("writeConcern"));
+    }
+
+    #[test]
+    fn commands_without_a_concern_are_left_alone() {
+        for name in [
+            "listIndexes",
+            "dropDatabase",
+            "getMore",
+            "ping",
+            "explain",
+            "createSearchIndexes",
+        ] {
+            let cmd = with_majority(doc! { name: 1 });
+            assert!(
+                !cmd.contains_key("readConcern") && !cmd.contains_key("writeConcern"),
+                "{name}"
+            );
+        }
+        // An explicit concern wins.
+        let cmd = with_majority(doc! { "find": "c", "readConcern": { "level": "local" } });
+        assert_eq!(
+            cmd.get_document("readConcern").unwrap().get_str("level"),
+            Ok("local")
+        );
+    }
+
+    #[test]
+    fn search_pipelines_keep_the_default_read_concern() {
+        for stage in ["$search", "$searchMeta", "$vectorSearch"] {
+            let cmd = with_majority(doc! { "aggregate": "c", "pipeline": [ { stage: {} } ] });
+            assert!(!cmd.contains_key("readConcern"), "{stage}");
+        }
+        let cmd = with_majority(doc! { "aggregate": "c", "pipeline": [ { "$match": {} } ] });
+        assert!(cmd.contains_key("readConcern"));
+    }
+
+    #[tokio::test]
+    async fn client_defaults_are_majority_and_wait_out_an_election() {
+        let mut opts = ClientOptions::parse("mongodb://localhost:1").await.unwrap();
+        apply_defaults(&mut opts);
+        assert_eq!(opts.server_selection_timeout, Some(Duration::from_secs(15)));
+        assert_eq!(opts.write_concern, Some(WriteConcern::majority()));
+        assert_eq!(opts.read_concern, Some(ReadConcern::majority()));
+    }
 
     #[test]
     fn index_builds_only_wait_for_the_primary() {

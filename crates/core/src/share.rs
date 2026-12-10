@@ -17,6 +17,7 @@ use crate::{
     error::PlaygroundError,
     limits::Limits,
     request::{Mode, RunBody, Verbosity},
+    runner::with_majority,
     shell::prepare_script,
     validate::prepare,
 };
@@ -185,10 +186,10 @@ impl Shares {
         let r = self
             .client
             .database(&self.db)
-            .run_command(doc! {
+            .run_command(with_majority(doc! {
                 "delete": "shares",
                 "deletes": [ { "q": { "_id": id }, "limit": 1 } ],
-            })
+            }))
             .await?;
         Ok(r.get_i32("n").unwrap_or(0) > 0)
     }
@@ -220,14 +221,14 @@ impl Shares {
     pub async fn ensure_indexes(&self) -> Result<()> {
         self.client
             .database(&self.db)
-            .run_command(doc! {
+            .run_command(with_majority(doc! {
                 "createIndexes": "shares",
                 "indexes": [ {
                     "key": { "lastViewedAt": 1 },
                     "name": "ttl_lastViewedAt",
                     "expireAfterSeconds": SHARE_TTL_SECS,
                 } ],
-            })
+            }))
             .await?;
         Ok(())
     }
@@ -250,7 +251,7 @@ impl Shares {
         let res = self
             .client
             .database(&self.db)
-            .run_command(doc! {
+            .run_command(with_majority(doc! {
                 "insert": "shares",
                 "documents": [ {
                     "_id": &id,
@@ -260,7 +261,7 @@ impl Shares {
                     "lastViewedAt": now,
                     "v": 2,
                 } ],
-            })
+            }))
             .await?;
         if let Ok(errs) = res.get_array("writeErrors") {
             if !errs.is_empty() {
@@ -280,9 +281,9 @@ impl Shares {
         }
         let db = self.client.database(&self.db);
         let res = db
-            .run_command(
+            .run_command(with_majority(
                 doc! { "find": "shares", "filter": { "_id": id }, "limit": 1, "singleBatch": true },
-            )
+            ))
             .await?;
         let found = res
             .get_document("cursor")
@@ -313,10 +314,10 @@ impl Shares {
             .unwrap_or(0);
         if DateTime::now().timestamp_millis() - last > REFRESH_AFTER_MS {
             let _ = db
-                .run_command(doc! {
+                .run_command(with_majority(doc! {
                     "update": "shares",
                     "updates": [ { "q": { "_id": id }, "u": { "$set": { "lastViewedAt": DateTime::now() } } } ],
-                })
+                }))
                 .await;
         }
         Ok(Loaded {
