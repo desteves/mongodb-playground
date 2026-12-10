@@ -563,6 +563,19 @@ pub async fn make_client(uri: &str) -> Result<Client> {
     Ok(Client::with_options(opts)?)
 }
 
+/// `createIndexes` for a playground collection. A run lives in a throwaway database that is
+/// dropped right after, so the index only has to exist on the primary: `commitQuorum: 1` stops
+/// the build waiting for every voting member (the default), which on a small cluster under load
+/// turned a two-document index into a 10 s `MaxTimeMSExpired`.
+fn create_indexes_command(collection: &str, specs: Vec<Bson>, max_time: i64) -> Document {
+    doc! {
+        "createIndexes": collection,
+        "indexes": specs,
+        "commitQuorum": 1,
+        "maxTimeMS": max_time,
+    }
+}
+
 /// The MongoDB command for the prepared query. Used both to run it and to explain it.
 fn command(p: &Prepared, max_time: i64) -> Document {
     let coll = &p.collection;
@@ -912,11 +925,11 @@ impl Runner {
         // Indexes go in after the data, before the query, so explain can show them being used.
         for (name, specs) in indexes {
             let specs: Vec<Bson> = specs.iter().cloned().map(Bson::Document).collect();
-            db.run_command(doc! {
-                "createIndexes": name,
-                "indexes": specs,
-                "maxTimeMS": self.limits.max_time_ms as i64,
-            })
+            db.run_command(create_indexes_command(
+                name,
+                specs,
+                self.limits.max_time_ms as i64,
+            ))
             .await?;
         }
         if !search.is_empty() {
@@ -1130,11 +1143,11 @@ impl Runner {
                         self.limits.max_indexes_per_collection
                     )));
                 }
-                db.run_command(doc! {
-                    "createIndexes": &stmt.collection,
-                    "indexes": [ spec.clone() ],
-                    "maxTimeMS": max_time,
-                })
+                db.run_command(create_indexes_command(
+                    &stmt.collection,
+                    vec![Bson::Document(spec.clone())],
+                    max_time,
+                ))
                 .await?;
                 Ok(empty(vec![Bson::Document(
                     doc! { "createdIndex": spec.get_str("name").unwrap_or("") },
@@ -1235,4 +1248,22 @@ fn statement_output(stmt: &Statement, result: Result<Inner>, start: Instant) -> 
         Err(e) => out.error = Some(ErrorBody::from(&e)),
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn index_builds_only_wait_for_the_primary() {
+        let cmd = create_indexes_command(
+            "c",
+            vec![Bson::Document(doc! { "key": { "a": 1 } })],
+            10_000,
+        );
+        assert_eq!(cmd.get_str("createIndexes"), Ok("c"));
+        assert_eq!(cmd.get_i32("commitQuorum"), Ok(1));
+        assert_eq!(cmd.get_i64("maxTimeMS"), Ok(10_000));
+        assert_eq!(cmd.get_array("indexes").map(Vec::len), Ok(1));
+    }
 }
