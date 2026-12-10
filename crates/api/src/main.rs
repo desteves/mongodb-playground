@@ -5,7 +5,10 @@ mod prerender;
 
 use std::{
     net::SocketAddr,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -413,9 +416,36 @@ fn record<T>(
 
 // ----- handlers -------------------------------------------------------------------------------------
 
+/// How long a failed ping is forgiven after the last successful one. A replica-set election
+/// leaves the cluster without a primary for a few seconds; that should not page anyone. A longer
+/// outage still fails once the window has passed.
+const READYZ_GRACE_SECS: u64 = 30;
+
+/// Unix seconds of the last successful `/readyz` ping (0 = never).
+static READYZ_LAST_OK: AtomicU64 = AtomicU64::new(0);
+
+fn unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 async fn readyz(State(s): State<Shared>) -> Result<&'static str, ApiError> {
-    s.runner.ping().await?;
-    Ok("ok")
+    match s.runner.ping().await {
+        Ok(()) => {
+            READYZ_LAST_OK.store(unix_secs(), Ordering::Relaxed);
+            Ok("ok")
+        }
+        Err(e) => {
+            let last = READYZ_LAST_OK.load(Ordering::Relaxed);
+            if last != 0 && unix_secs().saturating_sub(last) < READYZ_GRACE_SECS {
+                tracing::warn!(error = %e, "readyz ping failed; within grace window");
+                Ok("ok")
+            } else {
+                Err(e.into())
+            }
+        }
+    }
 }
 
 async fn run(
